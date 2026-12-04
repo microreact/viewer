@@ -1,5 +1,6 @@
 import { combineReducers } from "redux";
 import undoable from "redux-undo";
+import { fileReferences } from "../schema";
 
 import charts from "./charts.js";
 import config from "./config.js";
@@ -39,14 +40,28 @@ const combinedReducer = combineReducers({
   views,
 });
 
+function reduceAction(state, action) {
+  const next = combinedReducer(state, action);
+  const removedFile = action.payload?.fileId;
+  if (removedFile && state.files[removedFile] && !next.files[removedFile]) {
+    const isReferenced = (source) => fileReferences(source).some(({ id }) => id === removedFile);
+    if (isReferenced(next) || next.views.some((view) => (
+      view.meta.id !== next.config.activeViewId && isReferenced(view)
+    ))) {
+      return { ...next, files: state.files };
+    }
+  }
+  return next;
+}
+
 // eslint-disable-next-line default-param-last
 function rootReducer(state = {}, action) {
   let nextState = state;
   if (action.type === "MICROREACT VIEWER/BATCH") {
-    nextState = action.payload.reduce(combinedReducer, state);
+    nextState = action.payload.reduce(reduceAction, state);
   }
   else {
-    nextState = combinedReducer(state, action);
+    nextState = reduceAction(state, action);
   }
 
   const label = action.label || (state.config ? state.config.label : undefined);

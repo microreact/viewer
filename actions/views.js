@@ -1,62 +1,54 @@
 import { generateHashId } from "../utils/hash";
+import { getPresentState } from "../utils/state";
+import { defaultView } from "../schema";
 
-import { save } from "./ui";
-
-function createViewDocument(doc) {
-  doc.views = undefined;
-  doc.files = undefined;
-  doc.schema = undefined;
-  doc.timestamp = undefined;
-  doc.meta = {
-    id: generateHashId(),
-    name: "Unnamed View",
-    image: doc.meta.image,
-  };
-  return doc;
-}
+import { captureView, loadView } from "./ui";
 
 export function createNewView() {
-  return (dispatch) => {
-    return (
-      dispatch(save())
-        .then(createViewDocument)
-        .then((doc) => {
-          return dispatch({
-            type: "MICROREACT VIEWER/ADD VIEW",
-            payload: doc,
-            label: "Project: Add view",
-          });
-        })
-    );
+  return async (dispatch, getState) => {
+    const snapshot = await dispatch(captureView());
+    const state = getPresentState(getState());
+    let id = generateHashId();
+    while (!id || state.views.some((view) => view.meta.id === id)) {
+      id = generateHashId();
+    }
+    return dispatch({
+      type: "MICROREACT VIEWER/ADD VIEW",
+      payload: {
+        ...snapshot,
+        ...(state.views.some((view) => "datasets" in view) && { datasets: state.datasets }),
+        meta: { ...snapshot.meta, id, name: "Unnamed View" },
+      },
+      label: "Project: Add view",
+    });
+  };
+}
+
+export function setViewsList(viewsList) {
+  return {
+    type: "MICROREACT VIEWER/SET VIEWS LIST",
+    payload: viewsList,
   };
 }
 
 export function deleteView(viewDocument) {
-  return {
-    type: "MICROREACT VIEWER/DELETE VIEW",
-    payload: viewDocument,
-    label: "Project: Delete view",
+  return (dispatch, getState) => {
+    const state = getPresentState(getState());
+    if (state.views.length <= 1) {
+      return undefined;
+    }
+    const remaining = state.views.filter((view) => view.meta.id !== viewDocument.meta.id);
+    if (!defaultView({ views: remaining })) {
+      remaining[0] = { ...remaining[0], default: true };
+    }
+
+    const label = "Project: Delete view";
+    if (state.config.activeViewId === viewDocument.meta.id) {
+      return dispatch(loadView(defaultView({ views: remaining }), { views: remaining, label, isDirty: true }));
+    }
+    return dispatch({ ...setViewsList(remaining), label });
   };
 }
-
-// export function loadView(viewDocument) {
-//   return (dispatch, getState) => {
-//     const state = getPresentState(getState());
-//     setPageHash(viewDocument.meta.id);
-//     return (
-//       dispatch(
-//         load(
-//           {
-//             ...viewDocument,
-//             files: state.files,
-//             meta: state.meta,
-//             views: state.views,
-//           }
-//         )
-//       )
-//     );
-//   };
-// }
 
 export function renameView(viewDocument, name) {
   return {
@@ -72,28 +64,19 @@ export function renameView(viewDocument, name) {
   };
 }
 
-export function setViewsList(viewsList) {
-  return {
-    type: "MICROREACT VIEWER/SET VIEWS LIST",
-    payload: viewsList,
-  };
-}
-
 export function resaveView(view) {
-  return (dispatch) => {
-    return (
-      dispatch(save())
-        .then(createViewDocument)
-        .then((doc) => {
-          doc.meta.id = view.meta.id;
-          doc.meta.name = view.meta.name;
-          return dispatch({
-            type: "MICROREACT VIEWER/UPDATE VIEW",
-            payload: doc,
-            label: "Project: Update view",
-          });
-        })
-    );
+  return async (dispatch, getState) => {
+    const snapshot = await dispatch(captureView());
+    const state = getPresentState(getState());
+    return dispatch({
+      type: "MICROREACT VIEWER/UPDATE VIEW",
+      payload: {
+        ...snapshot,
+        ...("datasets" in view && { datasets: state.datasets }),
+        meta: { ...view.meta, ...snapshot.meta },
+      },
+      label: "Project: Update view",
+    });
   };
 }
 

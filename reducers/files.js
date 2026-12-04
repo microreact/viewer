@@ -4,6 +4,7 @@ import { normaliseFilename } from "../utils/files";
 const initialState = {
 };
 
+// eslint-disable-next-line default-param-last
 const reducer = (state = initialState, action) => {
   switch (action.type) {
     case "MICROREACT VIEWER/ADD FILE": {
@@ -24,24 +25,23 @@ const reducer = (state = initialState, action) => {
     }
 
     case "MICROREACT VIEWER/LOAD": {
-      const files = {};
-      if (action.payload.files) {
-        for (const [ key, file ] of Object.entries(action.payload.files)) {
-          files[key] = {
-            _content: file._content,
-            blob: file.blob,
-            format: file.format,
-            hash: file.hash,
-            id: key,
-            name: normaliseFilename(file.name),
-            size: file.size,
-            type: file.type,
-            url: file.url,
-            settings: file.settings,
-          };
-        }
+      if (!action.payload.files) {
+        return state;
       }
-      return files;
+      return Object.fromEntries(Object.entries(action.payload.files).map(([ key, file ]) => (
+        [ key, {
+          _content: file._content,
+          blob: file.blob,
+          format: file.format,
+          hash: file.hash,
+          id: key,
+          name: normaliseFilename(file.name),
+          size: file.size,
+          type: file.type,
+          url: file.url,
+          settings: file.settings,
+        } ]
+      )));
     }
 
     case "MICROREACT VIEWER/REMOVE FILE": {

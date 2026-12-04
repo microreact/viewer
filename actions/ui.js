@@ -23,7 +23,9 @@ import { publish } from "../utils/events";
 import { generateHashId } from "../utils/hash";
 import { newickLabels } from "../utils/trees";
 
-import updateSchema, { version } from "../schema";
+import {
+  createDefaultView, defaultView, emptyViewState, getViewState, projectWithViews, schemaUrl, toProjectDocument,
+} from "../schema";
 import isValidTreeSelector from "../selectors/trees/is-valid-tree";
 import isValidNetworkSelector from "../selectors/networks/is-valid-network";
 import numberOfRowsSelector from "../selectors/datasets/number-of-rows.js";
@@ -85,7 +87,12 @@ export function addFiles(rawFiles, paneId, commit = true) {
 
     if (failedFiles.length === 0) {
       if (fileDescriptors.length === 1 && fileDescriptors[0].type === "microreact") {
-        return dispatch(load(fileDescriptors[0]._content));
+        try {
+          return dispatch(load(fileDescriptors[0]._content));
+        }
+        catch (error) {
+          fileDescriptors[0].error = error.message;
+        }
       }
       else if (commit) {
         return dispatch(commitFiles(fileDescriptors));
@@ -113,6 +120,7 @@ export function addFiles(rawFiles, paneId, commit = true) {
         pendingFiles: nextPendingFiles,
       })
     );
+    return undefined;
   };
 }
 
@@ -458,63 +466,77 @@ export function openPaneEditor(paneId) {
   });
 }
 
-export function load(payload) {
+export function load(payload, urlQuery) {
   return (dispatch) => {
-    if (payload.files) {
-      payload.files = clearLoadedContent(payload.files);
+    if (payload.schema && payload.schema !== schemaUrl) {
+      throw new Error("Unsupported Microreact project schema.");
     }
-
-    const loadMainDocumentAction = dispatch(loadDocument(payload));
-
-    if (payload.schema && payload.views) {
-      const currentViewId = getPageHash() || payload.views.find((x) => x.isDefault)?.meta?.id;
-      if (currentViewId) {
-        const viewDocument = payload.views.find((x) => x.meta.id === currentViewId);
-        if (viewDocument) {
-          dispatch(loadView(viewDocument));
-        }
-      }
+    const project = projectWithViews(payload);
+    if (!Array.isArray(project.views) || project.views.filter((view) => view?.default === true).length !== 1) {
+      throw new Error("A Microreact project must have exactly one default view.");
     }
-
-    return loadMainDocumentAction;
+    const hash = getPageHash();
+    const linkedView = hash && project.views.reduce((match, view) => {
+      const id = view?.meta?.id;
+      return id && (hash === id || hash.startsWith(`${id}-`)) && (!match || id.length > match.meta.id.length)
+        ? view
+        : match;
+    }, undefined);
+    const view = linkedView || defaultView(project);
+    return dispatch(loadDocument({
+      ...getViewState(view),
+      query: { ...view.query, ...urlQuery },
+      schema: project.schema,
+      files: clearLoadedContent(project.files ?? {}),
+      datasets: view.datasets ?? project.datasets ?? {},
+      meta: project.meta,
+      views: project.views,
+      config: { ...payload.config, activeViewId: view.meta.id },
+    }));
   };
 }
 
-export function loadDocument(payload) {
-  return (dispatch) => {
-    // TODO: no need to show a loader as files are not fetched here
-    const doc = updateSchema(payload);
-    return dispatch({
-      label: doc.schema ? "Project: Load project" : "Project: Load view",
-      payload: doc,
-      savable: false,
-      type: "MICROREACT VIEWER/LOAD",
-    });
+function loadDocument(payload, label = "Project: Load project") {
+  return {
+    label,
+    payload: { ...emptyViewState, ...payload },
+    savable: false,
+    type: "MICROREACT VIEWER/LOAD",
   };
 }
 
-export function loadView(viewDocument) {
+export function loadView(viewDocument, options = {}) {
   return (dispatch, getState) => {
     const state = getPresentState(getState());
+    const views = (options.views ?? state.views).map((view) => {
+      if (view.meta.id !== state.config.activeViewId || view.meta.id === viewDocument.meta.id) {
+        return view;
+      }
+      return {
+        ...view,
+        ...getViewState(state),
+        ...("datasets" in view && { datasets: state.datasets }),
+      };
+    });
+
     setPageHash(viewDocument.meta.id, viewDocument.meta.name);
-    return (
-      dispatch(
-        loadDocument(
-          {
-            ...viewDocument,
-            files: state.files,
-            meta: state.meta,
-            views: state.views,
-          }
-        )
-      )
-    );
+    return dispatch(loadDocument({
+      ...getViewState(viewDocument),
+      datasets: viewDocument.datasets,
+      meta: state.meta,
+      views,
+      config: {
+        activeViewId: viewDocument.meta.id,
+        isDirty: options.isDirty ?? state.config.isDirty,
+      },
+    }, options.label ?? "Project: Load view"));
   };
 }
 
 export function reset() {
+  const view = createDefaultView();
   return {
-    payload: updateSchema(),
+    payload: { ...emptyViewState, files: {}, datasets: {}, views: [view], config: { activeViewId: view.meta.id } },
     savable: false,
     type: "MICROREACT VIEWER/LOAD",
   };
@@ -526,40 +548,63 @@ export function setPendingFiles(nextPendingFiles) {
   });
 }
 
+export function captureView() {
+  return async (dispatch, getState) => {
+    publish("before-screenshot");
+    let image;
+    try {
+      image = await exportHtmlElementAsDataUrl(
+        getContainerElement().querySelector("main.MuiPaper-root"),
+        true /* resize */,
+      );
+    }
+    finally {
+      publish("after-screenshot");
+    }
+
+    const state = getPresentState(getState());
+    return {
+      ...getViewState(state),
+      meta: { image, size: numberOfRowsSelector(state) },
+    };
+  };
+}
+
 export function save() {
-  return (dispatch, getState) => {
-    return Promise.resolve()
-      .then(() => publish("before-screenshot"))
-      .then(
-        () => exportHtmlElementAsDataUrl(
-          getContainerElement().querySelector("main.MuiPaper-root"),
-          true /* resize */,
-        )
-      )
-      .then(async (image) => {
-        publish("after-screenshot");
+  return async (dispatch, getState) => {
+    const snapshot = await dispatch(captureView());
+    const state = getPresentState(getState());
+    const activeView = state.views.find((view) => view.meta.id === state.config.activeViewId) || defaultView(state);
+    const currentView = {
+      ...snapshot,
+      ...("datasets" in activeView && { datasets: state.datasets }),
+      meta: { ...activeView.meta, ...snapshot.meta },
+      default: activeView.default,
+    };
+    const doc = toProjectDocument({
+      meta: { ...state.meta, timestamp: new Date().toISOString() },
+      files: clearLoadedContent(state.files),
+      datasets: state.datasets,
+      views: state.views.map((view) => {
+        if (view === activeView) {
+          return currentView;
+        }
+        if (view.default) {
+          return { ...view, meta: { ...view.meta, size: snapshot.meta.size } };
+        }
+        return view;
+      }),
+    });
 
-        const state = getPresentState(getState());
-        const numberOfRows = numberOfRowsSelector(state);
-        const doc = { ...state };
-
-        await compactMrDocument(doc);
-
-        // Set schema and metadata
-        doc.schema = `https://microreact.org/schema/v${version}.json`;
-        doc.meta = { ...doc.meta };
-        doc.meta.image = image;
-        doc.meta.size = numberOfRows;
-        doc.meta.timestamp = (new Date()).toISOString();
-
-        // Remove config attributes
-        doc.config = undefined;
-
-        // Serialise file blobs and remove file loaded content
-        doc.files = clearLoadedContent(doc.files);
-
-        return doc;
+    const compacted = await compactMrDocument(doc);
+    if (getPresentState(getState()) === state) {
+      dispatch({
+        type: "MICROREACT VIEWER/UPDATE VIEW",
+        payload: currentView,
+        savable: false,
       });
+    }
+    return compacted;
   };
 }
 
@@ -662,6 +707,7 @@ export function verify() {
         editor: null,
       })
     );
+    return undefined;
   };
 }
 

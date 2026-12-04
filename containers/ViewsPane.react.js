@@ -10,6 +10,7 @@ import configSelector from "../selectors/config";
 function mapStateToProps(state) {
   return {
     entries: state.views,
+    currentViewId: state.config.activeViewId,
     isReadOnly: configSelector(state).readOnly,
     key: state.views.length,
   };

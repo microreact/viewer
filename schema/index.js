@@ -1,7 +1,7 @@
 const { emptyObject } = require("../constants");
 
 const versions = [
-  // require("./version-1-to-2"),
+  require("./version-0-to-1"),
 ];
 
 const emptyDocumentPayload = {

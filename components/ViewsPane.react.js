@@ -14,10 +14,6 @@ import Swal from "sweetalert2";
 
 // import "../styles/views-pane.css";
 
-import HashChange from "./HashChange";
-
-import * as BrowserUtils from "../utils/browser";
-
 import UiEmptyState from "./UiEmptyState.react";
 import UiIconButton from "./UiIconButton.react";
 import UiSidePaneHeader from "./UiSidePaneHeader.react";
@@ -33,7 +29,7 @@ const SortableItem = sortableElement(
     return (
       <li
         key={props.item.meta.id}
-        className={props.currentViewId?.startsWith(props.item.meta.id) ? "mr-views-item mr-selected" : "mr-views-item"}
+        className={props.currentViewId === props.item.meta.id ? "mr-views-item mr-selected" : "mr-views-item"}
       >
         <UiDropdownMenu
           button={UiControlsButton}
@@ -54,11 +50,11 @@ const SortableItem = sortableElement(
           >
             Update View
           </UiDropdownMenu.Item>
-          <UiDropdownMenu.Item
-            onClick={() => props.onDeleteView(props.item)}
-          >
-            Delete View
-          </UiDropdownMenu.Item>
+          {props.canDelete && (
+            <UiDropdownMenu.Item onClick={() => props.onDeleteView(props.item)}>
+              Delete View
+            </UiDropdownMenu.Item>
+          )}
           {/*
           <UiDropdownMenu.Item
             onClick={() => props.onDownloadView(item)}
@@ -71,9 +67,9 @@ const SortableItem = sortableElement(
           className="mr-view-button"
           onClick={() => props.onLoadView(props.item)}
         >
-          <img src={props.item.meta.image} />
+          {props.item.meta.image && <img src={props.item.meta.image} alt="" />}
           <span>
-            { props.item.isDefault ? "✅ " : "" }
+            { props.item.default ? "✅ " : "" }
             { props.item.meta.name }
           </span>
         </button>
@@ -145,6 +141,7 @@ const SortableList = sortableContainer(
                 key={item.meta.id}
                 item={item}
                 currentViewId={props.currentViewId}
+                canDelete={props.items.length > 1}
                 onRenameView={props.onRenameView}
                 onResaveView={props.onResaveView}
                 onSetDefaultView={props.onSetDefaultView}
@@ -204,8 +201,6 @@ class ViewsPane extends React.PureComponent {
   renderList = () => {
     const { props, state } = this;
 
-    const currentViewId = BrowserUtils.getPageHash();
-
     return (
       <ul>
         {
@@ -219,7 +214,7 @@ class ViewsPane extends React.PureComponent {
           )
         }
         <SortableList
-          currentViewId={currentViewId}
+          currentViewId={props.currentViewId}
           items={props.entries}
           // onDownloadView={props.onDownloadView}
           onLoadView={props.onLoadView}
@@ -286,6 +281,7 @@ ViewsPane.displayName = "ViewsPane";
 
 ViewsPane.propTypes = {
   entries: PropTypes.array.isRequired,
+  currentViewId: PropTypes.string.isRequired,
   isReadOnly: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
   onCreateView: PropTypes.func.isRequired,
@@ -294,6 +290,7 @@ ViewsPane.propTypes = {
   onLoadView: PropTypes.func.isRequired,
   onRenameView: PropTypes.func.isRequired,
   onResaveView: PropTypes.func.isRequired,
+  onSetDefaultView: PropTypes.func.isRequired,
 };
 
-export default HashChange(ViewsPane);
+export default ViewsPane;

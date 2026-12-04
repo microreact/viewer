@@ -1,5 +1,6 @@
 const initialState = {};
 
+// eslint-disable-next-line default-param-last
 const reducer = (state = initialState, action) => {
   switch (action.type) {
 
@@ -18,7 +19,7 @@ const reducer = (state = initialState, action) => {
             model.borders[0].children.length !== 4
           )
         ) {
-          model.borders = null;
+          model = { ...model, borders: null };
         }
       }
       return {

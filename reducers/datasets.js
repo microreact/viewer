@@ -4,12 +4,11 @@ import { update } from "../utils/arrays";
 const initialState = {
 };
 
+// eslint-disable-next-line default-param-last
 const reducer = (state = initialState, action) => {
   switch (action.type) {
     case "MICROREACT VIEWER/LOAD": {
-      return {
-        ...action.payload.datasets,
-      };
+      return action.payload.datasets ?? state;
     }
 
     case "MICROREACT VIEWER/ADD DATASET": {

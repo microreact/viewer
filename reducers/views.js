@@ -1,21 +1,12 @@
-import { remove, update } from "../utils/arrays";
+import { createDefaultView } from "../schema";
 
-const initialState = [];
+const initialState = [ createDefaultView() ];
 
+// eslint-disable-next-line default-param-last
 export default (state = initialState, action) => {
   switch (action.type) {
     case "MICROREACT VIEWER/ADD VIEW": {
-      return [
-        (action.payload || {}),
-        ...state,
-      ];
-    }
-
-    case "MICROREACT VIEWER/DELETE VIEW": {
-      return remove(
-        state,
-        (item) => item.meta.id === action.payload.meta.id,
-      );
+      return [ action.payload, ...state ];
     }
 
     case "MICROREACT VIEWER/LOAD": {
@@ -27,27 +18,16 @@ export default (state = initialState, action) => {
     }
 
     case "MICROREACT VIEWER/UPDATE VIEW": {
-      return update(
-        state,
-        (item) => item.meta.id === action.payload.meta.id,
-        action.payload,
-      );
+      return state.map((view) => (
+        view.meta.id === action.payload.meta.id ? { ...action.payload, default: view.default } : view
+      ));
     }
 
     case "MICROREACT VIEWER/SET DEFAULT VIEW": {
-      let nextState = state;
-      if (state.find((item) => item.isDefault)) {
-        nextState = update(
-          state,
-          (item) => item.isDefault,
-          { isDefault: false },
-        );
+      if (!state.some((view) => view.meta.id === action.payload.meta.id)) {
+        return state;
       }
-      return update(
-        nextState,
-        (item) => item.meta.id === action.payload.meta.id,
-        { isDefault: true },
-      );
+      return state.map((view) => ({ ...view, default: view.meta.id === action.payload.meta.id }));
     }
 
     default: {
