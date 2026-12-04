@@ -51,8 +51,8 @@ export function pageUrl(url) {
 }
 
 export function getPageHash() {
-  if (window?.location?.hash) {
-    return window.location.hash.substr(1, 4);
+  if (typeof window !== "undefined" && window.location.hash) {
+    return window.location.hash.slice(1);
   }
   else {
     return undefined;
