@@ -1,7 +1,9 @@
 import { emptyObject } from "../constants";
 import defaults from "../defaults";
+import { createDefaultView } from "../schema";
 
 const initialState = {
+  activeViewId: createDefaultView().meta.id,
   editor: null,
   isBuzy: false,
   isDirty: false,
@@ -12,6 +14,7 @@ const initialState = {
   ...defaults,
 };
 
+// eslint-disable-next-line default-param-last
 export default (state = initialState, action) => {
   switch (action.type) {
     case "MICROREACT VIEWER/LOAD": {
@@ -20,7 +23,7 @@ export default (state = initialState, action) => {
         ...(action.payload.config || emptyObject),
         editor: initialState.editor,
         isBuzy: initialState.isBuzy,
-        isDirty: initialState.isDirty,
+        isDirty: action.payload.config?.isDirty ?? initialState.isDirty,
       };
       if (action.payload?.query?.ui === "edit") {
         nextState.editor = { mode: "edit" };
